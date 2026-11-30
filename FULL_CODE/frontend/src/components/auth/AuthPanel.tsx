@@ -33,8 +33,16 @@ export function AuthPanel({ initialMode, next }: AuthPanelProps) {
   const t = useT();
   const { user, loading, sessionError } = useAuth();
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  // Advisors land in their workspace unless a specific page was asked for
-  const goNext = (signedIn?: AuthUser) => router.replace(signedIn?.role === "advisor" && next === DEFAULT_NEXT_PATH ? "/advisor" : next);
+  // Advisors & admins land in their respective workspace unless a specific page was asked for
+  const goNext = (signedIn?: AuthUser) => {
+    if (signedIn?.role === "advisor" && next === DEFAULT_NEXT_PATH) {
+      router.replace("/advisor");
+    } else if (signedIn?.role === "admin" && next === DEFAULT_NEXT_PATH) {
+      router.replace("/admin");
+    } else {
+      router.replace(next);
+    }
+  };
 
   return (
     <div className="min-h-[85vh] flex items-center justify-center px-4 py-16">
@@ -82,12 +90,18 @@ export function AuthPanel({ initialMode, next }: AuthPanelProps) {
             </div>
             <DemoLoginButton onSuccess={goNext} />
             <DemoAdvisorButton onSuccess={() => router.replace("/advisor")} />
-            <p className="m-0 text-center text-xs text-[#6F6A7C]">
-              {t("auth.panel.advisorQuestion")}{" "}
-              <Link href="/advisor-sign-in" className="font-bold text-[#7957FF] hover:underline">
-                {t("auth.panel.advisorLink")}
-              </Link>
-            </p>
+            <div className="rounded-2xl border border-[#D9D3E8]/80 bg-[#FAFAFE] p-3 text-center space-y-1.5">
+              <p className="m-0 text-xs font-bold text-[#24212B]">Bank Employee Portals</p>
+              <div className="flex items-center justify-center gap-3 text-xs">
+                <Link href="/advisor-sign-in" className="font-bold text-[#7957FF] hover:underline">
+                  Advisor Portal &rarr;
+                </Link>
+                <span className="text-[#A59FB5]">•</span>
+                <Link href="/admin-sign-in" className="font-bold text-[#3559E0] hover:underline">
+                  Admin Console &rarr;
+                </Link>
+              </div>
+            </div>
           </>
         )}
       </div>

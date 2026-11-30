@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Gauge, History, ShieldCheck } from "lucide-react";
+import { Gauge, History, ShieldCheck, Sparkles } from "lucide-react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { FormAlert } from "@/components/auth/FormAlert";
 import { isLoginId } from "@/components/auth/form-validation";
@@ -121,6 +121,26 @@ export function AdminSignIn() {
             </div>
           ) : (
             <form onSubmit={submit} noValidate className="space-y-4 rounded-2xl border border-[#E8E5F0] bg-white p-6">
+              <div className="rounded-xl bg-gradient-to-br from-[#EFF2FE] to-[#E2E8FD] border border-[#CCD7FE] p-3 text-xs text-[#0E1330] flex items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold flex items-center gap-1 text-[#3559E0]">
+                    <Sparkles className="w-3.5 h-3.5" /> Mock Admin Credentials
+                  </span>
+                  <span className="text-[#6F6A7C] text-[11px]">ID: ADM-0001 • Password: Password@123</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setId("ADM-0001");
+                    setPassword("Password@123");
+                    setErrors({});
+                    setFormError(null);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#3559E0] hover:bg-[#2846bd] text-white font-medium text-xs shadow-sm transition-colors cursor-pointer shrink-0"
+                >
+                  ⚡ Autofill
+                </button>
+              </div>
               <TextField
                 id="admin-id"
                 label="Administrator ID"

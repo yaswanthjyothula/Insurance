@@ -80,6 +80,23 @@ def register(req: RegisterRequest) -> SessionOut:
 
 
 def login(req: LoginRequest) -> SessionOut:
+    identifier = req.email.strip()
+    norm = identifier.lower()
+
+    if settings.ENABLE_DEMO_LOGIN:
+        if norm in ("demo.customer@saffronbank.example", "customer@saffronbank.example", "cus-0001", "cus-demo"):
+            return demo_session()
+
+        if norm.startswith("adm-") or norm in ("admin@saffronbank.example", "admin@lifesure.app"):
+            return demo_admin_session()
+
+        advisors = get_pack().advisors
+        for adv_id, adv in advisors.items():
+            if norm == adv_id.lower() or (adv.email and norm == adv.email.lower()):
+                return demo_advisor_session(adv_id)
+        if norm.startswith("adv-"):
+            return demo_advisor_session()
+
     if settings.SUPABASE_URL and settings.SUPABASE_KEY:
         email = login_email(req.email)
         status, data = _supabase("token?grant_type=password", {"email": email, "password": req.password})

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CalendarCheck2, MessageSquare, ShieldCheck, Users } from "lucide-react";
+import { CalendarCheck2, MessageSquare, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { FormAlert } from "@/components/auth/FormAlert";
 import { isLoginId } from "@/components/auth/form-validation";
@@ -122,6 +122,26 @@ export function AdvisorSignIn() {
               noValidate
               className="space-y-4 rounded-2xl border border-[#E8E5F0] bg-white p-6 shadow-[0_1px_2px_rgba(23,27,61,0.04)]"
             >
+              <div className="rounded-xl bg-gradient-to-br from-[#F5F2FD] to-[#EEE9FC] border border-[#D9D3E8] p-3 text-xs text-[#24212B] flex items-center justify-between gap-2">
+                <div>
+                  <span className="font-bold flex items-center gap-1 text-[#7957FF]">
+                    <Sparkles className="w-3.5 h-3.5" /> Mock Advisor Credentials
+                  </span>
+                  <span className="text-[#6F6A7C] text-[11px]">ID: ADV-4KKBRK • Password: Password@123</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setId("ADV-4KKBRK");
+                    setPassword("Password@123");
+                    setErrors({});
+                    setFormError(null);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#7957FF] hover:bg-[#6845ee] text-white font-medium text-xs shadow-sm transition-colors cursor-pointer shrink-0"
+                >
+                  ⚡ Autofill
+                </button>
+              </div>
               <TextField
                 id="advisor-id"
                 label="Advisor ID"
