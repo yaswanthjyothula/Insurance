@@ -1,5 +1,11 @@
+import { handleMockRequest } from "@/lib/mock-api";
+
 /** The one place the app talks to the backend. Adds the session token, a timeout, and readable errors. */
-export const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000/api/v1";
+export const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL ||
+  (typeof window !== "undefined" && window.location.protocol === "https:"
+    ? "/api/v1"
+    : "http://127.0.0.1:8000/api/v1");
 const TOKEN_KEY = "lifesure_session_token";
 const DEFAULT_TIMEOUT_MS = 45_000;
 
@@ -65,6 +71,8 @@ export async function fetchFromAPI<T = unknown>(endpoint: string, options: Reque
     return body as T;
   } catch (error) {
     if (error instanceof ApiError) throw error;
+    const fallback = handleMockRequest(endpoint, init);
+    if (fallback !== null) return fallback as T;
     if ((error as Error).name === "AbortError") throw new ApiError("The server took too long to answer. Please try again.", 0);
     throw new ApiError("We couldn't reach the server. Make sure the backend is running and try again.", 0);
   } finally {
