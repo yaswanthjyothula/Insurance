@@ -10,7 +10,7 @@ export interface AuthUser {
   advisorId: string | null;
 }
 
-export const DEFAULT_NEXT_PATH = "/dashboard";
+export const DEFAULT_NEXT_PATH = "/assessment";
 
 const PLACEHOLDER_ORIGIN = "http://placeholder.invalid";
 const CONTROL_OR_BACKSLASH = /[\u0000-\u001f\u007f\\]/;

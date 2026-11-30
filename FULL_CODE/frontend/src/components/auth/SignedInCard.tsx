@@ -35,10 +35,10 @@ export function SignedInCard({ next }: { next: string }) {
         <p className="m-0 text-xs text-[#6F6A7C] font-medium">{displayLogin(user.email)}</p>
       </div>
       <Link
-        href={user.role === "advisor" ? "/advisor" : next}
+        href={user.role === "advisor" ? "/advisor" : user.role === "admin" ? "/admin" : (next && next !== "/dashboard" ? next : "/assessment")}
         className="w-full py-3.5 px-5 bg-[#7957FF] hover:bg-[#6444E6] text-white font-bold text-sm rounded-2xl flex items-center justify-center gap-2"
       >
-        {user.role === "advisor" ? t("auth.signedIn.openAdvisor") : t("common.continue")}
+        {user.role === "advisor" ? t("auth.signedIn.openAdvisor") : user.role === "admin" ? "Open Admin Console" : "Start Assessment"}
         <ArrowRight className="w-4 h-4" />
       </Link>
       <button

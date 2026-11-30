@@ -33,14 +33,14 @@ export function AuthPanel({ initialMode, next }: AuthPanelProps) {
   const t = useT();
   const { user, loading, sessionError } = useAuth();
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  // Advisors & admins land in their respective workspace unless a specific page was asked for
+  // Advisors land in /advisor, admins land in /admin, customers land in /assessment
   const goNext = (signedIn?: AuthUser) => {
-    if (signedIn?.role === "advisor" && next === DEFAULT_NEXT_PATH) {
+    if (signedIn?.role === "advisor") {
       router.replace("/advisor");
-    } else if (signedIn?.role === "admin" && next === DEFAULT_NEXT_PATH) {
+    } else if (signedIn?.role === "admin") {
       router.replace("/admin");
     } else {
-      router.replace(next);
+      router.replace(next && next !== "/dashboard" ? next : "/assessment");
     }
   };
 

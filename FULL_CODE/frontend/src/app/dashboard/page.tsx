@@ -1,8 +1,6 @@
-import { MyPlanPage } from "@/components/dashboard/MyPlanPage";
+import { redirect } from "next/navigation";
 
-// The page is only shown after sign-in, so Next cannot pre-render it for instant navigation
-export const instant = false;
-
+// Directly redirects to the core assessment flow
 export default function DashboardPage() {
-  return <MyPlanPage />;
+  redirect("/assessment");
 }
