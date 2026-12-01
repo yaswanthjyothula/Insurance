@@ -22,19 +22,31 @@ export function useAdvisorAvailability(): AvailabilityState {
 
   useEffect(() => {
     let cancelled = false;
-    fetchFromAPI<Availability>("/advisory/availability")
-      .then((data) => {
-        if (cancelled) return;
-        setAdvisors(data.advisors);
-        setCalendarNote(data.calendar_note ?? null);
-        setError(null);
-      })
-      .catch(
-        (failure: unknown) => !cancelled && setError(errorMessage(failure, "We couldn't load advisor availability. Please try again.")),
-      )
-      .finally(() => !cancelled && setLoading(false));
+    const load = () => {
+      fetchFromAPI<Availability>("/advisory/availability")
+        .then((data) => {
+          if (cancelled) return;
+          setAdvisors(Array.isArray(data.advisors) ? data.advisors : []);
+          setCalendarNote(data.calendar_note ?? null);
+          setError(null);
+        })
+        .catch(
+          (failure: unknown) => !cancelled && setError(errorMessage(failure, "We couldn't load advisor availability. Please try again.")),
+        )
+        .finally(() => !cancelled && setLoading(false));
+    };
+    load();
+
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") load();
+    }, 5000);
+    const onFocus = () => load();
+    window.addEventListener("focus", onFocus);
+
     return () => {
       cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener("focus", onFocus);
     };
   }, [reloadCount]);
 

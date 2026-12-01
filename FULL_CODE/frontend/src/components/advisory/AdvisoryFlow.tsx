@@ -43,9 +43,9 @@ export function AdvisoryFlow() {
           plan={plan}
           onBooked={setBooking}
           defaults={{
-            phone: account?.preferences.phone ?? "",
-            mode: account?.preferences.preferred_mode ?? "",
-            shareSummary: account?.preferences.share_summary_default ?? false,
+            phone: account?.preferences?.phone ?? "",
+            mode: account?.preferences?.preferred_mode ?? "",
+            shareSummary: account?.preferences?.share_summary_default ?? false,
             myAdvisorId: account?.advisor?.advisor_id,
           }}
         />

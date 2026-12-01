@@ -20,16 +20,31 @@ export function useAdvisorDashboard(): DashboardState {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchFromAPI<AdvisorDashboard>("/advisor/dashboard", { signal: controller.signal })
-      .then((dashboard) => {
-        setData(dashboard);
-        setError(null);
-      })
-      .catch((failure: unknown) => {
-        if (!controller.signal.aborted) setError(errorMessage(failure, "We couldn't load your dashboard. Please try again."));
-      })
-      .finally(() => !controller.signal.aborted && setLoading(false));
-    return () => controller.abort();
+    const load = () => {
+      fetchFromAPI<AdvisorDashboard>("/advisor/dashboard", { signal: controller.signal })
+        .then((dashboard) => {
+          if (!controller.signal.aborted) {
+            setData(dashboard);
+            setError(null);
+          }
+        })
+        .catch((failure: unknown) => {
+          if (!controller.signal.aborted) setError(errorMessage(failure, "We couldn't load your dashboard. Please try again."));
+        })
+        .finally(() => !controller.signal.aborted && setLoading(false));
+    };
+    load();
+
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") load();
+    }, 5000);
+    window.addEventListener("focus", load);
+
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+      window.removeEventListener("focus", load);
+    };
   }, [reloadCount]);
 
   const reload = useCallback(() => {

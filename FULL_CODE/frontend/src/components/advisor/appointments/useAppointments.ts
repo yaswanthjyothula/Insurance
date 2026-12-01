@@ -14,13 +14,26 @@ export function useAppointments(scope: Scope) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetchFromAPI<AppointmentSummary[]>(`/advisor/appointments?scope=${scope}`, { signal: controller.signal })
-      .then((rows) => {
-        setData(rows);
-        setError(null);
-      })
-      .catch((failure: unknown) => !controller.signal.aborted && setError(errorMessage(failure, "We couldn't load your appointments.")));
-    return () => controller.abort();
+    const load = () => {
+      fetchFromAPI<AppointmentSummary[]>(`/advisor/appointments?scope=${scope}`, { signal: controller.signal })
+        .then((rows) => {
+          if (!controller.signal.aborted) {
+            setData(rows);
+            setError(null);
+          }
+        })
+        .catch((failure: unknown) => !controller.signal.aborted && setError(errorMessage(failure, "We couldn't load your appointments.")));
+    };
+    load();
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") load();
+    }, 5000);
+    window.addEventListener("focus", load);
+    return () => {
+      controller.abort();
+      clearInterval(interval);
+      window.removeEventListener("focus", load);
+    };
   }, [scope, reloadCount]);
 
   const reload = useCallback(() => {

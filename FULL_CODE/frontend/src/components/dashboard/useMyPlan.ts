@@ -30,17 +30,26 @@ export function useMyPlan(): MyPlanState {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([fetchFromAPI<MyPlanData>("/my-plan"), fetchFromAPI<Booking[]>("/advisory/bookings")])
-      .then(([plan, appointments]) => {
-        if (cancelled) return;
-        setSaved(plan);
-        setBookings(appointments);
-        setError(null);
-      })
-      .catch((failure: unknown) => !cancelled && setError(errorMessage(failure, "We couldn't load your plan. Please try again.")))
-      .finally(() => !cancelled && setLoading(false));
+    const load = () => {
+      Promise.all([fetchFromAPI<MyPlanData>("/my-plan"), fetchFromAPI<Booking[]>("/advisory/bookings")])
+        .then(([plan, appointments]) => {
+          if (cancelled) return;
+          setSaved(plan);
+          setBookings(Array.isArray(appointments) ? appointments : []);
+          setError(null);
+        })
+        .catch((failure: unknown) => !cancelled && setError(errorMessage(failure, "We couldn't load your plan. Please try again.")))
+        .finally(() => !cancelled && setLoading(false));
+    };
+    load();
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || document.visibilityState === "visible") load();
+    }, 8000);
+    window.addEventListener("focus", load);
     return () => {
       cancelled = true;
+      clearInterval(interval);
+      window.removeEventListener("focus", load);
     };
   }, [reloadCount]);
 
