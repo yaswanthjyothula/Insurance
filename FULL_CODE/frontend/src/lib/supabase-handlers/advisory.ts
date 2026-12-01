@@ -214,7 +214,7 @@ export async function handleAdvisoryRoute(
       },
     });
 
-    const refMs = referenceNowMs([slot]);
+    const refMs = Date.now() + 5.5 * 3600 * 1000;
     return NextResponse.json({ ...record, ...bookingPhaseAndMinutes(record, refMs) });
   }
 
