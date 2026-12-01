@@ -14,6 +14,7 @@ import httpx
 
 from app.core.config import settings
 from app.core.security import issue_token
+from app.core.supabase import auth_headers as supabase_auth_headers
 from app.pack.loader import get_pack
 from app.schemas.auth import DemoAdvisorOut, LoginRequest, RegisterRequest, SessionOut
 from app.services.storage import storage_service
@@ -33,8 +34,7 @@ def _hash(password: str, salt: bytes) -> str:
 
 def _supabase(path: str, body: dict) -> Tuple[int, dict]:
     headers = {
-        "apikey": settings.SUPABASE_KEY,
-        "Authorization": f"Bearer {settings.SUPABASE_KEY}",
+        **supabase_auth_headers(settings.SUPABASE_KEY),
         "Content-Type": "application/json",
     }
     try:
@@ -202,7 +202,7 @@ def change_password(email: str, current: str, new: str) -> None:
             resp = httpx.put(
                 f"{settings.SUPABASE_URL}/auth/v1/admin/users/{uid}",
                 json={"password": new},
-                headers={"apikey": settings.SUPABASE_KEY, "Authorization": f"Bearer {settings.SUPABASE_KEY}"},
+                headers=supabase_auth_headers(settings.SUPABASE_KEY),
                 timeout=TIMEOUT,
             )
         except httpx.HTTPError as exc:

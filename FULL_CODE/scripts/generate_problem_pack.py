@@ -154,7 +154,7 @@ advisors = [
         "email": "priya.sharma@saffronlife.example"
     },
     {
-        "advisor_id": "ADV-1",
+        "advisor_id": "ADV-001",
         "advisor_name": "Rajesh Kumar",
         "languages": "English;Hindi;Telugu",
         "specialisations": "Retirement Planning;ULIP",
@@ -165,7 +165,7 @@ advisors = [
         "email": "rajesh.kumar@saffronlife.example"
     },
     {
-        "advisor_id": "ADV-2",
+        "advisor_id": "ADV-002",
         "advisor_name": "Anita Desai",
         "languages": "English;Hindi",
         "specialisations": "Child Education;Endowment",
@@ -735,7 +735,7 @@ last_names = ["Sharma", "Verma", "Patel", "Reddy", "Iyer", "Rao", "Nair", "Mehta
 
 profiles = []
 for i in range(1, 201):
-    pid = f"PRF-{i:04d}"
+    pid = f"CUS-{i:04d}"
     age = rng.randint(24, 55)
     gender = "male" if rng.random() > 0.3 else "female"
     first = rng.choice(first_names)

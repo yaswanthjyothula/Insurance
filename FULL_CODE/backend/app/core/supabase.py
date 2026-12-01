@@ -25,10 +25,18 @@ def configured() -> bool:
     return bool(settings.SUPABASE_URL and settings.SUPABASE_KEY)
 
 
+def auth_headers(key: str) -> Dict[str, str]:
+    """Build Supabase API headers. New `sb_*` keys must not be sent as Bearer JWTs."""
+    headers = {"apikey": key}
+    if not key.startswith("sb_"):
+        headers["Authorization"] = f"Bearer {key}"
+    return headers
+
+
 class SupabaseClient:
     def __init__(self, url: str, key: str, client: Optional[httpx.Client] = None):
         self.url = url.rstrip("/")
-        self.headers = {"apikey": key, "Authorization": f"Bearer {key}"}
+        self.headers = auth_headers(key)
         self.http = client or httpx.Client(timeout=TIMEOUT)
 
     def _request(self, method: str, path: str, *, params=None, json=None, prefer: Optional[str] = None) -> Any:
