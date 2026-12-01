@@ -99,6 +99,43 @@ async function saveStoredConfig(active: typeof DEFAULT_ADMIN_CONFIG, history: un
   });
 }
 
+function csvCell(v: unknown): string {
+  const s = v === null || v === undefined ? "" : String(v);
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+function buildCsv(headers: string[], rows: unknown[][]): string {
+  return [headers.map(csvCell).join(","), ...rows.map((r) => r.map(csvCell).join(","))].join("\r\n");
+}
+
+function mapAssessmentLead(r: { assessment_id: string; saved_at: string; data: Record<string, unknown> }) {
+  const d = r.data || {};
+  const inp = (d.inputs as Record<string, unknown>) || {};
+  const net = (d.net_needs as Record<string, unknown>) || {};
+  return {
+    assessment_id: r.assessment_id,
+    saved_at: r.saved_at,
+    customer: String(d.user_name || "Visitor"),
+    customer_id: String(d.user_email || r.assessment_id.slice(0, 8)),
+    contact: String(d.user_email || "Anonymous"),
+    age: inp.age != null ? Number(inp.age) : null,
+    annual_income: inp.annual_income != null ? Number(inp.annual_income) : null,
+    dependents: inp.dependents_count != null ? Number(inp.dependents_count) : null,
+    outstanding_liabilities: inp.outstanding_liabilities != null ? Number(inp.outstanding_liabilities) : null,
+    existing_cover: inp.existing_cover != null ? Number(inp.existing_cover) : null,
+    total_need: net.total_gross_need != null ? Number(net.total_gross_need) : null,
+    coverage_gap: net.net_coverage_gap != null ? Number(net.net_needs_gap || net.net_coverage_gap) : null,
+    recommended_cover: net.recommended_cover != null ? Number(net.recommended_cover) : null,
+    config_version: 1,
+  };
+}
+
+function crmSourceOf(customerKey: string, dataObj: Record<string, unknown>): "booking" | "assessment" | "manual" {
+  if (dataObj.booking_id) return "booking";
+  if (customerKey.startsWith("manual:")) return "manual";
+  return "assessment";
+}
+
 export async function handleAdminRoute(
   method: string,
   path: string,
@@ -215,29 +252,38 @@ export async function handleAdminRoute(
     const res = await sbRequest<{ assessment_id: string; saved_at: string; data: Record<string, unknown> }[]>(
       "/rest/v1/assessments?select=*&order=saved_at.desc&limit=100",
     );
-    let rows = (res.data || []).map((r) => {
-      const d = r.data || {};
-      const inp = (d.inputs as Record<string, unknown>) || {};
-      const net = (d.net_needs as Record<string, unknown>) || {};
-      return {
-        assessment_id: r.assessment_id,
-        saved_at: r.saved_at,
-        customer: String(d.user_name || "Visitor"),
-        customer_id: String(d.user_email || r.assessment_id.slice(0, 8)),
-        contact: String(d.user_email || "Anonymous"),
-        age: inp.age != null ? Number(inp.age) : null,
-        annual_income: inp.annual_income != null ? Number(inp.annual_income) : null,
-        dependents: inp.dependents_count != null ? Number(inp.dependents_count) : null,
-        outstanding_liabilities: inp.outstanding_liabilities != null ? Number(inp.outstanding_liabilities) : null,
-        existing_cover: inp.existing_cover != null ? Number(inp.existing_cover) : null,
-        total_need: net.total_gross_need != null ? Number(net.total_gross_need) : null,
-        coverage_gap: net.net_coverage_gap != null ? Number(net.net_needs_gap || net.net_coverage_gap) : null,
-        recommended_cover: net.recommended_cover != null ? Number(net.recommended_cover) : null,
-        config_version: 1,
-      };
-    });
+    let rows = (res.data || []).map(mapAssessmentLead);
     if (q) rows = rows.filter((r) => r.customer.toLowerCase().includes(q) || r.contact.toLowerCase().includes(q));
     return NextResponse.json(rows);
+  }
+
+  if (path === "/admin/leads/export" && method === "GET") {
+    const format = (searchParams.get("format") || "csv").toLowerCase();
+    const res = await sbRequest<{ assessment_id: string; saved_at: string; data: Record<string, unknown> }[]>(
+      "/rest/v1/assessments?select=*&order=saved_at.desc&limit=500",
+    );
+    const rows = (res.data || []).map(mapAssessmentLead);
+    if (format === "json") {
+      return new NextResponse(JSON.stringify(rows, null, 2), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="lifesure-leads.json"',
+        },
+      });
+    }
+    const headers = ["assessment_id", "saved_at", "customer", "contact", "age", "annual_income", "dependents", "total_need", "coverage_gap", "recommended_cover"];
+    const csv = buildCsv(
+      headers,
+      rows.map((r) => headers.map((h) => (r as Record<string, unknown>)[h])),
+    );
+    return new NextResponse(csv, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="lifesure-leads.csv"',
+      },
+    });
   }
 
   if (path === "/admin/analytics" && method === "GET") {
@@ -287,22 +333,38 @@ export async function handleAdminRoute(
     const stageKeys = ["new", "contacted", "qualified", "proposal", "won", "lost"] as const;
     const labels: Record<string, string> = { new: "New", contacted: "Contacted", qualified: "Qualified", proposal: "Proposal", won: "Won", lost: "Lost" };
 
-    const cards = (leadRes.data || []).map((l) => ({
-      lead_id: l.lead_id,
-      name: String(l.data?.name || l.customer_key),
-      customer_id: l.customer_key,
-      contact: String(l.data?.phone || l.customer_key),
-      source: l.data?.booking_id ? "booking" : "assessment",
-      stage: l.stage,
-      owner_advisor_id: l.owner_advisor_id,
-      owner_name: l.owner_advisor_id ? advMap[l.owner_advisor_id] || null : null,
-      cover_needed: Number(l.data?.cover_needed || 10000000),
-      annual_premium: Number(l.data?.annual_premium || 15000),
-      created_at: l.updated_at,
-      updated_at: l.updated_at,
-      days_in_stage: 0,
-      note_count: Array.isArray(l.data?.notes) ? l.data.notes.length : 0,
-    }));
+    const q = (searchParams.get("q") || "").trim().toLowerCase();
+    const ownerFilter = (searchParams.get("owner") || "").trim();
+    const sourceFilter = (searchParams.get("source") || "").trim();
+
+    let cards = (leadRes.data || []).map((l) => {
+      const dataObj = l.data || {};
+      return {
+        lead_id: l.lead_id,
+        name: String(dataObj.name || l.customer_key),
+        customer_id: l.customer_key,
+        contact: String(dataObj.phone || l.customer_key),
+        source: crmSourceOf(l.customer_key, dataObj),
+        stage: l.stage,
+        owner_advisor_id: l.owner_advisor_id,
+        owner_name: l.owner_advisor_id ? advMap[l.owner_advisor_id] || null : null,
+        cover_needed: Number(dataObj.cover_needed || 10000000),
+        annual_premium: Number(dataObj.annual_premium || 15000),
+        created_at: l.updated_at,
+        updated_at: l.updated_at,
+        days_in_stage: 0,
+        note_count: Array.isArray(dataObj.notes) ? dataObj.notes.length : 0,
+      };
+    });
+
+    if (q) {
+      cards = cards.filter(
+        (c) => c.name.toLowerCase().includes(q) || c.customer_id.toLowerCase().includes(q) || c.contact.toLowerCase().includes(q),
+      );
+    }
+    if (ownerFilter === "none") cards = cards.filter((c) => !c.owner_advisor_id);
+    else if (ownerFilter) cards = cards.filter((c) => c.owner_advisor_id === ownerFilter);
+    if (sourceFilter) cards = cards.filter((c) => c.source === sourceFilter);
 
     const stages = stageKeys.map((k) => {
       const matched = cards.filter((c) => c.stage === k);
@@ -326,11 +388,84 @@ export async function handleAdminRoute(
     });
   }
 
+  if (path === "/admin/crm/export" && method === "GET") {
+    const format = (searchParams.get("format") || "csv").toLowerCase();
+    const [leadRes, advRes] = await Promise.all([
+      sbRequest<{ lead_id: string; customer_key: string; stage: string; owner_advisor_id: string | null; data: Record<string, unknown>; updated_at: string }[]>(
+        "/rest/v1/crm_leads?select=*&order=updated_at.desc&limit=500",
+      ),
+      sbRequest<DbAdvisor[]>("/rest/v1/advisors?select=advisor_id,advisor_name"),
+    ]);
+    const advMap: Record<string, string> = {};
+    for (const a of advRes.data || []) advMap[a.advisor_id] = a.advisor_name;
+    const rows = (leadRes.data || []).map((l) => {
+      const d = l.data || {};
+      return {
+        lead_id: l.lead_id,
+        name: String(d.name || l.customer_key),
+        customer_id: l.customer_key,
+        contact: String(d.phone || l.customer_key),
+        source: crmSourceOf(l.customer_key, d),
+        stage: l.stage,
+        owner: l.owner_advisor_id ? advMap[l.owner_advisor_id] || l.owner_advisor_id : "Unassigned",
+        cover_needed: Number(d.cover_needed || 0),
+        annual_premium: Number(d.annual_premium || 0),
+        updated_at: l.updated_at,
+      };
+    });
+    if (format === "json") {
+      return new NextResponse(JSON.stringify(rows, null, 2), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": 'attachment; filename="lifesure-crm.json"',
+        },
+      });
+    }
+    const headers = ["lead_id", "name", "customer_id", "contact", "source", "stage", "owner", "cover_needed", "annual_premium", "updated_at"];
+    const csv = buildCsv(
+      headers,
+      rows.map((r) => headers.map((h) => (r as Record<string, unknown>)[h])),
+    );
+    return new NextResponse(csv, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="lifesure-crm.csv"',
+      },
+    });
+  }
+
   if (path === "/admin/crm/reports" && method === "GET") {
-    const leadRes = await sbRequest<{ lead_id: string; stage: string; data: Record<string, unknown> }[]>("/rest/v1/crm_leads?select=*&limit=200");
+    const [leadRes, advRes] = await Promise.all([
+      sbRequest<{ lead_id: string; customer_key: string; stage: string; owner_advisor_id: string | null; data: Record<string, unknown> }[]>(
+        "/rest/v1/crm_leads?select=*&limit=200",
+      ),
+      sbRequest<DbAdvisor[]>("/rest/v1/advisors?select=advisor_id,advisor_name"),
+    ]);
+    const advMap: Record<string, string> = {};
+    for (const a of advRes.data || []) advMap[a.advisor_id] = a.advisor_name;
     const rows = leadRes.data || [];
     const won = rows.filter((r) => r.stage === "won").length;
     const lost = rows.filter((r) => r.stage === "lost").length;
+    const bySource: Record<string, number> = {};
+    const advStats: Record<string, { advisor_id: string; advisor_name: string; total: number; won: number; open_cover: number }> = {};
+    const lostReasons: Record<string, number> = {};
+    for (const r of rows) {
+      const d = r.data || {};
+      const src = crmSourceOf(r.customer_key, d);
+      bySource[src] = (bySource[src] || 0) + 1;
+      const aid = r.owner_advisor_id || "unassigned";
+      const aname = r.owner_advisor_id ? advMap[r.owner_advisor_id] || r.owner_advisor_id : "Unassigned";
+      if (!advStats[aid]) advStats[aid] = { advisor_id: aid, advisor_name: aname, total: 0, won: 0, open_cover: 0 };
+      advStats[aid].total += 1;
+      if (r.stage === "won") advStats[aid].won += 1;
+      else if (r.stage !== "lost") advStats[aid].open_cover += Number(d.cover_needed || 10000000);
+      if (r.stage === "lost" && typeof d.lost_reason === "string" && d.lost_reason.trim()) {
+        const lr = d.lost_reason.trim();
+        lostReasons[lr] = (lostReasons[lr] || 0) + 1;
+      }
+    }
     return NextResponse.json({
       total_leads: rows.length,
       open_leads: rows.length - won - lost,
@@ -340,22 +475,76 @@ export async function handleAdminRoute(
       overall_conversion_percent: rows.length > 0 ? Math.round((won / rows.length) * 100) : null,
       average_days_to_win: null,
       open_cover: rows.filter((r) => r.stage !== "won" && r.stage !== "lost").reduce((s, r) => s + Number(r.data?.cover_needed || 10000000), 0),
-      won_annual_premium: 0,
+      won_annual_premium: rows.filter((r) => r.stage === "won").reduce((s, r) => s + Number(r.data?.annual_premium || 0), 0),
       funnel: [
         { key: "new", label: "New", count: rows.filter((r) => r.stage === "new").length },
+        { key: "contacted", label: "Contacted", count: rows.filter((r) => r.stage === "contacted").length },
         { key: "qualified", label: "Qualified", count: rows.filter((r) => r.stage === "qualified").length },
         { key: "proposal", label: "Proposal", count: rows.filter((r) => r.stage === "proposal").length },
         { key: "won", label: "Won", count: won },
       ],
-      by_advisor: [],
-      by_source: { assessment: rows.length },
-      lost_reasons: [],
+      by_advisor: Object.values(advStats),
+      by_source: bySource,
+      lost_reasons: Object.entries(lostReasons).map(([reason, count]) => ({ reason, count })),
       created_per_day: [],
     });
   }
 
   if (path === "/admin/crm/sync" && method === "POST") {
-    return NextResponse.json({ ok: true });
+    const [asmRes, bookRes] = await Promise.all([
+      sbRequest<{ assessment_id: string; saved_at: string; data: Record<string, unknown> }[]>("/rest/v1/assessments?select=*&order=saved_at.desc&limit=50"),
+      sbRequest<DbBookingRow[]>("/rest/v1/bookings?select=*&status=eq.confirmed&order=created_at.desc&limit=50"),
+    ]);
+    let synced = 0;
+    for (const a of asmRes.data || []) {
+      const d = a.data || {};
+      const email = typeof d.user_email === "string" && d.user_email.trim() ? d.user_email.trim().toLowerCase() : null;
+      if (!email) continue;
+      const net = (d.net_needs as Record<string, unknown>) || {};
+      await sbRequest("/rest/v1/crm_leads?on_conflict=customer_key", {
+        method: "POST",
+        prefer: "resolution=ignore-duplicates,return=minimal",
+        body: {
+          lead_id: `LD-${a.assessment_id.slice(-8)}`,
+          customer_key: email,
+          stage: "new",
+          owner_advisor_id: null,
+          data: {
+            customer_key: email,
+            name: String(d.user_name || email.split("@")[0]),
+            phone: email,
+            cover_needed: Number(net.recommended_cover || 10000000),
+            updated_at: a.saved_at,
+          },
+        },
+      });
+      synced += 1;
+    }
+    for (const b of bookRes.data || []) {
+      const d = b.data || {};
+      const email = (b.user_email || String(d.user_email || "")).trim().toLowerCase();
+      if (!email) continue;
+      await sbRequest("/rest/v1/crm_leads?on_conflict=customer_key", {
+        method: "POST",
+        prefer: "resolution=ignore-duplicates,return=minimal",
+        body: {
+          lead_id: `LD-${b.booking_id.slice(0, 8)}`,
+          customer_key: email,
+          stage: "qualified",
+          owner_advisor_id: b.advisor_id,
+          data: {
+            customer_key: email,
+            name: String(d.user_name || email.split("@")[0]),
+            phone: String(d.user_phone || email),
+            booking_id: b.booking_id,
+            slot_label: d.slot_label || "",
+            updated_at: b.created_at,
+          },
+        },
+      });
+      synced += 1;
+    }
+    return NextResponse.json({ ok: true, synced });
   }
 
   if (path === "/admin/config/rollback" && method === "POST") {
@@ -363,7 +552,8 @@ export async function handleAdminRoute(
     const target = Number(body.version || 1);
     const nextVersion = active.version + 1;
     const now = new Date().toISOString();
-    const next = { ...active, version: nextVersion, updated_at: now, updated_by: user.name };
+    const restoredBase = target === 1 ? DEFAULT_ADMIN_CONFIG : active;
+    const next = { ...restoredBase, version: nextVersion, updated_at: now, updated_by: user.name };
     const nextHistory = [{ version: nextVersion, at: now, actor: user.name, summary: `Rolled back to v${target}`, changed_fields: ["rollback"] }, ...history];
     await saveStoredConfig(next, nextHistory);
     return NextResponse.json({ version: nextVersion, updated_at: now, changed_fields: ["rollback"], activation_ms: 4, persisted_ms: 11, config: next });
@@ -448,11 +638,16 @@ export async function handleAdminRoute(
   if (crmLeadMatch) {
     const leadId = decodeURIComponent(crmLeadMatch[1]);
     const isNotes = crmLeadMatch[2] === "notes";
-    const res = await sbRequest<{ lead_id: string; customer_key: string; stage: string; owner_advisor_id: string | null; data: Record<string, unknown>; updated_at: string }[]>(
-      `/rest/v1/crm_leads?lead_id=eq.${encodeURIComponent(leadId)}&limit=1`,
-    );
+    const [res, advRes] = await Promise.all([
+      sbRequest<{ lead_id: string; customer_key: string; stage: string; owner_advisor_id: string | null; data: Record<string, unknown>; updated_at: string }[]>(
+        `/rest/v1/crm_leads?lead_id=eq.${encodeURIComponent(leadId)}&limit=1`,
+      ),
+      sbRequest<DbAdvisor[]>("/rest/v1/advisors?select=advisor_id,advisor_name"),
+    ]);
     const row = res.data?.[0];
     if (!row) return NextResponse.json({ detail: "Lead not found" }, { status: 404 });
+    const advMap: Record<string, string> = {};
+    for (const a of advRes.data || []) advMap[a.advisor_id] = a.advisor_name;
     const d = row.data || {};
     const notes = Array.isArray(d.notes) ? d.notes : [];
     const history = Array.isArray(d.history) ? d.history : [];
@@ -463,10 +658,10 @@ export async function handleAdminRoute(
       name: String(dataObj.name || r.customer_key),
       customer_id: r.customer_key,
       contact: String(dataObj.phone || r.customer_key),
-      source: dataObj.booking_id ? "booking" : r.customer_key.startsWith("manual:") ? "manual" : "assessment",
+      source: crmSourceOf(r.customer_key, dataObj),
       stage: stageVal,
       owner_advisor_id: ownerVal,
-      owner_name: null,
+      owner_name: ownerVal ? advMap[ownerVal] || null : null,
       cover_needed: Number(dataObj.cover_needed || 10000000),
       annual_premium: Number(dataObj.annual_premium || 15000),
       created_at: r.updated_at,

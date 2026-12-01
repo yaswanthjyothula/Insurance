@@ -611,5 +611,5 @@ export function handleMockRequest(endpoint: string, options: RequestInit = {}): 
     return [];
   }
 
-  return { ok: true };
+  return null;
 }

@@ -239,16 +239,31 @@ export async function handleAdvisorRoute(
         monthly_expenses_inr: Math.round(g.expenses / 12),
         individual_cover_inr: g.existing,
         employer_group_cover_inr: 0,
-        liabilities: Array.isArray(d.liabilities) ? d.liabilities : [],
+        liabilities: Array.isArray(d.liabilities)
+          ? (d.liabilities as Record<string, unknown>[]).map((li) => ({
+              loan_type: String(li.loan_type || "loan"),
+              outstanding_inr: Number(li.outstanding_inr ?? li.outstanding_principal_inr ?? 0),
+              emi_inr: li.emi_inr != null ? Number(li.emi_inr) : null,
+              remaining_months: li.remaining_months != null ? Number(li.remaining_months) : null,
+            }))
+          : [],
         liquid_savings_inr: g.assets,
         market_investments_inr: 0,
         retirement_savings_inr: 0,
         eligible_assets_inr: g.assets,
-        goals: Array.isArray(d.goals) ? d.goals : [],
+        goals: Array.isArray(d.goals)
+          ? (d.goals as Record<string, unknown>[]).map((gl) => ({
+              goal_type: String(gl.goal_type || "goal"),
+              amount_today_inr: Number(gl.amount_today_inr ?? gl.target_amount_today_inr ?? 0),
+              target_year: Number(gl.target_year || 2036),
+              priority: String(gl.priority || "medium"),
+              beneficiary: gl.beneficiary ? String(gl.beneficiary) : null,
+            }))
+          : [],
         monthly_premium_budget_inr: Number(d.monthly_premium_budget_inr || 3000),
       },
       analysis: {
-        inputs: { inflation_rate: 6, discount_rate: 7, edu_inflation_rate: 8, retirement_age: 60, income_growth_pct: 8 },
+        inputs: { inflation_rate: 0.06, discount_rate: 0.07, edu_inflation_rate: 0.08, retirement_age: 60, income_growth_pct: 8 },
         net_needs: {
           income_replacement_pv: g.gross,
           future_goals_pv: 0,
@@ -366,7 +381,13 @@ export async function handleAdvisorRoute(
     if (sub === "reschedule" && method === "POST") {
       const nextSlotId = String(body.slot_id || "");
       const slot = slots.find((s) => s.slot_id === nextSlotId);
-      if (!slot) return NextResponse.json({ detail: "That slot is no longer available." }, { status: 409 });
+      const taken = await sbRequest<{ booking_id: string; data: { slot_id?: string } }[]>(
+        "/rest/v1/bookings?select=booking_id,data&status=eq.confirmed&limit=1000",
+      );
+      const conflict = (taken.data || []).some((b) => b.booking_id !== bookingId && b.data?.slot_id === nextSlotId);
+      if (!slot || slot.status !== "available" || conflict) {
+        return NextResponse.json({ detail: "That slot is already booked or no longer available." }, { status: 409 });
+      }
       const updated = {
         ...(row.data || {}),
         slot_id: slot.slot_id,
@@ -413,12 +434,36 @@ export async function handleAdvisorRoute(
     }
   }
 
-  if (path.startsWith("/advisor/follow-ups")) {
+  if (path === "/advisor/follow-ups") {
     if (method === "GET") {
+      const scope = searchParams.get("scope") || "open";
+      const customerFilter = (searchParams.get("customer") || "").trim();
       const res = await sbRequest<{ follow_up_id: string; data: Record<string, unknown>; created_at: string }[]>(
         `/rest/v1/follow_ups?advisor_id=eq.${encodeURIComponent(advisorId)}&order=created_at.desc`,
       );
-      return NextResponse.json((res.data || []).map((r) => ({ ...r.data, follow_up_id: r.follow_up_id, created_at: r.created_at })));
+      const todayMs = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate());
+      let items = (res.data || []).map((r) => {
+        const d = r.data || {};
+        const dueStr = String(d.due_date || new Date().toISOString().slice(0, 10));
+        const dueMs = Date.parse(dueStr);
+        const days = Number.isFinite(dueMs) ? Math.round((dueMs - todayMs) / 86400_000) : 0;
+        const st = String(d.status || "open");
+        return {
+          ...d,
+          follow_up_id: r.follow_up_id,
+          created_at: r.created_at,
+          status: st,
+          overdue: st !== "done" && days < 0,
+          days_until_due: days,
+        };
+      });
+      if (customerFilter) {
+        items = items.filter((f) => String((f as Record<string, unknown>).profile_id || "") === customerFilter);
+      }
+      if (scope === "open") items = items.filter((f) => f.status !== "done");
+      else if (scope === "done") items = items.filter((f) => f.status === "done");
+      else if (scope === "overdue") items = items.filter((f) => f.overdue);
+      return NextResponse.json(items);
     }
     if (method === "POST") {
       const fid = `FUP-${Date.now()}`;
@@ -511,6 +556,10 @@ export async function handleAdvisorRoute(
         password_change_supported: false,
       });
     }
+  }
+
+  if (path === "/advisor/settings/password" && method === "POST") {
+    return NextResponse.json({ detail: "Password changes are managed by the directory." }, { status: 400 });
   }
 
   return null;

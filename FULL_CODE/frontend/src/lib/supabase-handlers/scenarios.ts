@@ -517,6 +517,19 @@ export async function handleScenariosAndTools(
     });
   }
 
+  if (path === "/quotes/basket" && method === "POST") {
+    const items = Array.isArray(body.items) ? (body.items as { product_id?: string; sum_assured?: number }[]) : [];
+    const applicant = (body.applicant as { annual_income?: number }) || {};
+    const income = Number(applicant.annual_income || 1200000);
+    const totalCover = items.reduce((s, item) => s + Number(item.sum_assured || 0), 0);
+    const issues: string[] = [];
+    if (items.length > 5) issues.push("Select at most 5 plans in one basket.");
+    if (income > 0 && totalCover > income * 35) {
+      issues.push("Combined cover exceeds typical 35x annual income underwriting guidelines.");
+    }
+    return NextResponse.json({ valid: issues.length === 0, issues });
+  }
+
   if (path === "/ulip/projection" && method === "POST") {
     const annualPrem = Number(body.annual_premium || 60000);
     const term = Math.min(30, Math.max(5, Number(body.policy_term_years || 20)));

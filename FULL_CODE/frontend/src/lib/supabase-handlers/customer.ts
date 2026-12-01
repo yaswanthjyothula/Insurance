@@ -172,6 +172,10 @@ export async function handleCustomerRoute(
     return NextResponse.json(body);
   }
 
+  if (method === "POST" && path === "/me/password") {
+    return NextResponse.json({ detail: "Password changes are managed by the directory." }, { status: 400 });
+  }
+
   // Saved plan & applied insurance products
   if (path === "/my-plan" || path === "/my-plan/choice") {
     if (!user) return NextResponse.json({ detail: "Please sign in." }, { status: 401 });
