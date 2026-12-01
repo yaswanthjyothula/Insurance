@@ -278,7 +278,18 @@ export async function handleScenariosAndTools(
   path: string,
   body: Record<string, unknown>,
   useSupabase: boolean,
+  searchParams?: URLSearchParams,
 ): Promise<NextResponse | null> {
+  if (path === "/premium/indicative" && method === "GET") {
+    const age = Number(searchParams?.get("age") || 32);
+    const gender = String(searchParams?.get("gender") || "male");
+    const sa = Number(searchParams?.get("sum_assured") || 10000000);
+    const smoker = searchParams?.get("smoker") === "true";
+    if (age < 18 || age > 65) return NextResponse.json({ annual_premium: null, available: false });
+    const annual = estimateAnnualPremium(sa, age, gender, smoker);
+    return NextResponse.json({ annual_premium: annual, available: true });
+  }
+
   if (path === "/scenarios" && method === "GET") {
     if (useSupabase) {
       const res = await sbRequest<{ data: Record<string, unknown> }[]>("/rest/v1/scenarios?select=data&order=saved_at.desc&limit=10");

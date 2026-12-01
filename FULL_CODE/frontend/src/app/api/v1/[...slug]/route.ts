@@ -22,13 +22,13 @@ async function dispatch(req: NextRequest, method: string, slug: string[]) {
   const body = await parseBody(req, method);
   const useSupabase = isSupabaseConfigured();
 
-  const toolHit = await handleScenariosAndTools(method, path, body, useSupabase);
+  const searchParams = req.nextUrl.searchParams;
+  const toolHit = await handleScenariosAndTools(method, path, body, useSupabase, searchParams);
   if (toolHit) return toolHit;
 
   if (useSupabase) {
     try {
       const user = await resolveRequestUser(req);
-      const searchParams = req.nextUrl.searchParams;
       const hit =
         (await handleAdvisoryRoute(method, path, searchParams, body, user)) ||
         (await handleAdvisorRoute(method, path, searchParams, body, user)) ||
