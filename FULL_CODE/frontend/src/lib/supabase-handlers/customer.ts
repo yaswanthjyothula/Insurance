@@ -260,12 +260,111 @@ export async function handleCustomerRoute(
     }
   }
 
+const GOAL_CATEGORY: Record<string, string> = {
+  child_education: "education",
+  child_marriage: "marriage",
+  house_purchase: "property",
+  parents_care: "family_support",
+};
+
+function buildSampleCustomerDetail(p: Record<string, unknown>) {
+  const spouse = (p.spouse as { age: number; working: boolean; annual_income_inr: number } | null) ?? null;
+  const childrenAges = Array.isArray(p.children_ages) ? (p.children_ages as number[]) : [];
+  const parentAges = Array.isArray(p.parent_ages) ? (p.parent_ages as number[]) : [];
+  const liabilities = Array.isArray(p.liabilities)
+    ? (p.liabilities as { loan_type: string; outstanding_principal_inr: number }[])
+    : [];
+  const rawGoals = Array.isArray(p.goals)
+    ? (p.goals as { goal_type: string; target_amount_today_inr: number; target_year: number }[])
+    : [];
+
+  const profile = {
+    profile_id: String(p.profile_id || "CUS-0001"),
+    full_name: String(p.full_name || "Sample Customer"),
+    gender: p.gender === "female" ? "female" : "male",
+    residency_status: String(p.residency_status || "resident"),
+    employment_type: String(p.employment_type || "salaried"),
+    smoker_status: String(p.smoker_status || "non_smoker"),
+    risk_appetite: p.risk_appetite === "low" || p.risk_appetite === "high" ? p.risk_appetite : "medium",
+    annual_income_inr: Number(p.annual_income_inr || 1200000),
+    monthly_household_expenses_inr: Number(p.monthly_household_expenses_inr || 50000),
+    spouse,
+    children_ages: childrenAges,
+    parent_ages: parentAges,
+    liabilities,
+    individual_cover_inr: Number(p.individual_cover_inr || 0),
+    employer_group_cover_inr: Number(p.employer_group_cover_inr || 0),
+    liquid_savings_inr: Number(p.liquid_savings_inr || 0),
+    market_investments_inr: Number(p.market_investments_inr || 0),
+    monthly_premium_budget_inr: p.monthly_premium_budget_inr != null ? Number(p.monthly_premium_budget_inr) : null,
+    preferred_policy_term_years: p.preferred_policy_term_years != null ? Number(p.preferred_policy_term_years) : null,
+  };
+
+  const refYear = typeof p.profile_date === "string" && p.profile_date.length >= 4 ? Number(p.profile_date.slice(0, 4)) : 2026;
+  const futureGoals = rawGoals
+    .map((g) => {
+      const cat = GOAL_CATEGORY[g.goal_type];
+      if (!cat) return null;
+      return {
+        name: g.goal_type.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()),
+        cost_today: Number(g.target_amount_today_inr || 0),
+        years_away: Math.max(0, Math.min(40, Number(g.target_year || refYear + 10) - refYear)),
+        category: cat,
+      };
+    })
+    .filter((g): g is NonNullable<typeof g> => g !== null);
+
+  const assessment = {
+    age: Number(p.age || 32),
+    annual_income: profile.annual_income_inr,
+    annual_expenses: profile.monthly_household_expenses_inr * 12,
+    dependents_count: Math.min(10, (spouse ? 1 : 0) + childrenAges.length + parentAges.length),
+    outstanding_liabilities: liabilities.reduce((s, l) => s + Number(l.outstanding_principal_inr || 0), 0),
+    existing_cover: profile.individual_cover_inr + profile.employer_group_cover_inr,
+    eligible_assets: profile.liquid_savings_inr + profile.market_investments_inr,
+    future_goals: futureGoals,
+    spouse_age: spouse ? Number(spouse.age) : null,
+    children_ages: childrenAges,
+    parent_ages: parentAges,
+    income_growth_pct: p.expected_income_growth_pct != null ? Number(p.expected_income_growth_pct) : null,
+    smoker_status: profile.smoker_status === "smoker",
+  };
+
+  const applicant = {
+    age: assessment.age,
+    gender: profile.gender,
+    smoker: profile.smoker_status === "smoker",
+    annual_income: profile.annual_income_inr,
+    residency: profile.residency_status === "nri" ? "nri" : "resident",
+    spouse_working: Boolean(spouse?.working),
+    spouse_annual_income: spouse ? Number(spouse.annual_income_inr || 0) : 0,
+    existing_individual_cover: profile.individual_cover_inr,
+    youngest_child_age: childrenAges.length ? Math.min(...childrenAges) : null,
+  };
+
+  const recommend_request = {
+    assessment,
+    applicant,
+    monthly_budget: profile.monthly_premium_budget_inr || null,
+    preferred_term_years: profile.preferred_policy_term_years,
+    risk_appetite: profile.risk_appetite,
+    priority: "balanced",
+    liquid_investable: profile.liquid_savings_inr + profile.market_investments_inr,
+    goal_types: [...new Set(rawGoals.map((g) => g.goal_type))].sort(),
+  };
+
+  return { profile, assessment, applicant, recommend_request };
+}
+
   if (method === "GET" && path.startsWith("/pack/customers/")) {
     const pid = decodeURIComponent(path.slice("/pack/customers/".length));
-    const res = await sbRequest<{ data: unknown }[]>(`/rest/v1/customers?profile_id=eq.${encodeURIComponent(pid)}&limit=1`);
+    const res = await sbRequest<{ data: Record<string, unknown> }[]>(
+      `/rest/v1/customers?profile_id=eq.${encodeURIComponent(pid)}&limit=1`,
+    );
     if (res.ok && Array.isArray(res.data) && res.data[0]?.data) {
-      return NextResponse.json(res.data[0].data);
+      return NextResponse.json(buildSampleCustomerDetail(res.data[0].data));
     }
+    return NextResponse.json({ detail: "Customer not found" }, { status: 404 });
   }
 
   if (method === "POST" && path === "/events") {

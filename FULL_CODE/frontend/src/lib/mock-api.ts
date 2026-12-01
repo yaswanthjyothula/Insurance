@@ -425,6 +425,85 @@ export function handleMockRequest(endpoint: string, options: RequestInit = {}): 
     };
   }
 
+  if (norm === "/pack/customers") {
+    return [
+      {
+        profile_id: "CUS-0001",
+        full_name: "Vikram Reddy",
+        age: 31,
+        city: "Mumbai",
+        occupation: "Doctor",
+        annual_income: 800000,
+        risk_appetite: "medium",
+      },
+    ];
+  }
+
+  if (norm.startsWith("/pack/customers/")) {
+    const profile = {
+      profile_id: "CUS-0001",
+      full_name: "Vikram Reddy",
+      gender: "male",
+      residency_status: "resident",
+      employment_type: "salaried",
+      smoker_status: "non_smoker",
+      risk_appetite: "medium",
+      annual_income_inr: 1200000,
+      monthly_household_expenses_inr: 50000,
+      spouse: { age: 29, working: true, annual_income_inr: 600000 },
+      children_ages: [4],
+      parent_ages: [60],
+      liabilities: [{ loan_type: "home", outstanding_principal_inr: 2500000 }],
+      individual_cover_inr: 1000000,
+      employer_group_cover_inr: 500000,
+      liquid_savings_inr: 300000,
+      market_investments_inr: 200000,
+      monthly_premium_budget_inr: 3000,
+      preferred_policy_term_years: 30,
+    };
+    const assessment = {
+      age: 31,
+      annual_income: 1200000,
+      annual_expenses: 600000,
+      dependents_count: 3,
+      outstanding_liabilities: 2500000,
+      existing_cover: 1500000,
+      eligible_assets: 500000,
+      future_goals: [],
+      spouse_age: 29,
+      children_ages: [4],
+      parent_ages: [60],
+      income_growth_pct: 8,
+      smoker_status: false,
+    };
+    const applicant = {
+      age: 31,
+      gender: "male",
+      smoker: false,
+      annual_income: 1200000,
+      residency: "resident",
+      spouse_working: true,
+      spouse_annual_income: 600000,
+      existing_individual_cover: 1000000,
+      youngest_child_age: 4,
+    };
+    return {
+      profile,
+      assessment,
+      applicant,
+      recommend_request: {
+        assessment,
+        applicant,
+        monthly_budget: 3000,
+        preferred_term_years: 30,
+        risk_appetite: "medium",
+        priority: "balanced",
+        liquid_investable: 500000,
+        goal_types: ["child_education"],
+      },
+    };
+  }
+
   if (norm === "/pack/products") {
     return [
       {
