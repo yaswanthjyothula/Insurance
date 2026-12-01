@@ -442,6 +442,46 @@ export async function handleAdvisorRoute(
     }
   }
 
+  const fupItemMatch = path.match(/^\/advisor\/follow-ups\/([^/]+)$/);
+  if (fupItemMatch) {
+    const fid = decodeURIComponent(fupItemMatch[1]);
+    if (method === "DELETE") {
+      await sbRequest(`/rest/v1/follow_ups?follow_up_id=eq.${encodeURIComponent(fid)}&advisor_id=eq.${encodeURIComponent(advisorId)}`, { method: "DELETE" });
+      return NextResponse.json({ deleted: true });
+    }
+    if (method === "PUT" || method === "PATCH") {
+      const existing = await sbRequest<{ data: Record<string, unknown> }[]>(
+        `/rest/v1/follow_ups?follow_up_id=eq.${encodeURIComponent(fid)}&advisor_id=eq.${encodeURIComponent(advisorId)}&limit=1`,
+      );
+      const prev = existing.data?.[0]?.data || {};
+      const nextStatus = String(body.status || prev.status || "open");
+      const updated = { ...prev, ...body, status: nextStatus, completed_at: nextStatus === "done" ? new Date().toISOString() : null };
+      await sbRequest(`/rest/v1/follow_ups?follow_up_id=eq.${encodeURIComponent(fid)}`, { method: "PATCH", body: { data: updated } });
+      return NextResponse.json(updated);
+    }
+  }
+
+  if (path === "/advisor/profile") {
+    const [advRes, setRes, custRes] = await Promise.all([
+      sbRequest<DbAdvisor[]>(`/rest/v1/advisors?advisor_id=eq.${encodeURIComponent(advisorId)}&limit=1`),
+      sbRequest<{ data: Record<string, unknown> }[]>(`/rest/v1/advisor_settings?advisor_id=eq.${encodeURIComponent(advisorId)}&limit=1`),
+      sbRequest<{ profile_id: string }[]>(`/rest/v1/customers?select=profile_id&advisor_id=eq.${encodeURIComponent(advisorId)}`),
+    ]);
+    const adv = advRes.data?.[0];
+    const current = setRes.data?.[0]?.data || {};
+    if (!adv) return null;
+    if (method === "PUT") {
+      const merged = { ...current, bio: String(body.bio || "") };
+      await sbRequest("/rest/v1/advisor_settings?on_conflict=advisor_id", {
+        method: "POST",
+        prefer: "resolution=merge-duplicates,return=minimal",
+        body: { advisor_id: advisorId, data: merged },
+      });
+      return NextResponse.json({ ...adv, rating: Number(adv.rating), assigned_customers: (custRes.data || []).length, bio: merged.bio });
+    }
+    return NextResponse.json({ ...adv, rating: Number(adv.rating), assigned_customers: (custRes.data || []).length, bio: String(current.bio || "") });
+  }
+
   if (path === "/advisor/settings") {
     const [advRes, setRes] = await Promise.all([
       sbRequest<DbAdvisor[]>(`/rest/v1/advisors?advisor_id=eq.${encodeURIComponent(advisorId)}&limit=1`),
