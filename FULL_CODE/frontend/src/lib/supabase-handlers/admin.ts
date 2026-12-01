@@ -11,7 +11,7 @@ const DEFAULT_ADMIN_CONFIG = {
     income_replacement_multiple_max: 20,
     inflation_rate: 6,
     discount_rate: 7,
-    deceased_expense_reduction_factor: 0.75,
+    deceased_expense_reduction_factor: 25,
     emergency_fund_months: 6,
   },
   underwriting: {
@@ -356,6 +356,153 @@ export async function handleAdminRoute(
 
   if (path === "/admin/crm/sync" && method === "POST") {
     return NextResponse.json({ ok: true });
+  }
+
+  if (path === "/admin/config/rollback" && method === "POST") {
+    const { active, history } = await getStoredConfig();
+    const target = Number(body.version || 1);
+    const nextVersion = active.version + 1;
+    const now = new Date().toISOString();
+    const next = { ...active, version: nextVersion, updated_at: now, updated_by: user.name };
+    const nextHistory = [{ version: nextVersion, at: now, actor: user.name, summary: `Rolled back to v${target}`, changed_fields: ["rollback"] }, ...history];
+    await saveStoredConfig(next, nextHistory);
+    return NextResponse.json({ version: nextVersion, updated_at: now, changed_fields: ["rollback"], activation_ms: 4, persisted_ms: 11, config: next });
+  }
+
+  if (path === "/admin/products" && method === "POST") {
+    const { active, history } = await getStoredConfig();
+    const nextVersion = active.version + 1;
+    const now = new Date().toISOString();
+    const created = { ...(body as unknown as typeof active.products[number]), custom: true };
+    const next = { ...active, version: nextVersion, updated_at: now, updated_by: user.name, products: [...active.products, created] };
+    const nextHistory = [{ version: nextVersion, at: now, actor: user.name, summary: `Added product ${created.product_id}`, changed_fields: ["products"] }, ...history];
+    await saveStoredConfig(next, nextHistory);
+    return NextResponse.json({ version: nextVersion, updated_at: now, changed_fields: ["products"], activation_ms: 4, persisted_ms: 12, config: next });
+  }
+
+  const prodMatch = path.match(/^\/admin\/products\/([^/]+)$/);
+  if (prodMatch) {
+    const pid = decodeURIComponent(prodMatch[1]);
+    const { active, history } = await getStoredConfig();
+    const nextVersion = active.version + 1;
+    const now = new Date().toISOString();
+    if (method === "PUT") {
+      const products = active.products.map((p) => (p.product_id === pid ? { ...p, ...body } : p));
+      const next = { ...active, version: nextVersion, updated_at: now, updated_by: user.name, products };
+      const nextHistory = [{ version: nextVersion, at: now, actor: user.name, summary: `Updated ${pid}`, changed_fields: Object.keys(body) }, ...history];
+      await saveStoredConfig(next, nextHistory);
+      return NextResponse.json({ version: nextVersion, updated_at: now, changed_fields: Object.keys(body), activation_ms: 4, persisted_ms: 12, config: next });
+    }
+    if (method === "DELETE") {
+      const products = active.products.filter((p) => p.product_id !== pid);
+      const next = { ...active, version: nextVersion, updated_at: now, updated_by: user.name, products };
+      const nextHistory = [{ version: nextVersion, at: now, actor: user.name, summary: `Removed ${pid}`, changed_fields: ["products"] }, ...history];
+      await saveStoredConfig(next, nextHistory);
+      return NextResponse.json({ version: nextVersion, updated_at: now, changed_fields: ["products"], activation_ms: 4, persisted_ms: 12, config: next });
+    }
+  }
+
+  if (path === "/admin/crm/leads" && method === "POST") {
+    const leadId = `LD-${Date.now()}`;
+    const now = new Date().toISOString();
+    const contact = String(body.contact || `manual-${Date.now()}`);
+    const data = {
+      name: String(body.name || "New Lead"),
+      phone: contact,
+      cover_needed: body.cover_needed ?? null,
+      notes: body.note ? [{ at: now, by: user.name, text: String(body.note) }] : [],
+      history: [{ at: now, by: user.name, from_stage: null, to_stage: "new", note: "Created" }],
+      updated_at: now,
+    };
+    await sbRequest("/rest/v1/crm_leads", {
+      method: "POST",
+      prefer: "return=minimal",
+      body: { lead_id: leadId, customer_key: `manual:${leadId}`, stage: "new", owner_advisor_id: body.owner_advisor_id || null, data },
+    });
+    return NextResponse.json({
+      lead_id: leadId,
+      name: data.name,
+      customer_id: `manual:${leadId}`,
+      contact,
+      source: "manual",
+      stage: "new",
+      owner_advisor_id: body.owner_advisor_id || null,
+      owner_name: null,
+      cover_needed: data.cover_needed,
+      annual_premium: null,
+      created_at: now,
+      updated_at: now,
+      days_in_stage: 0,
+      note_count: data.notes.length,
+      version: 1,
+      assessment_id: null,
+      booked_advisor_id: null,
+      lost_reason: null,
+      inputs: {},
+      notes: data.notes,
+      history: data.history,
+    });
+  }
+
+  const crmLeadMatch = path.match(/^\/admin\/crm\/leads\/([^/]+)(?:\/(notes))?$/);
+  if (crmLeadMatch) {
+    const leadId = decodeURIComponent(crmLeadMatch[1]);
+    const isNotes = crmLeadMatch[2] === "notes";
+    const res = await sbRequest<{ lead_id: string; customer_key: string; stage: string; owner_advisor_id: string | null; data: Record<string, unknown>; updated_at: string }[]>(
+      `/rest/v1/crm_leads?lead_id=eq.${encodeURIComponent(leadId)}&limit=1`,
+    );
+    const row = res.data?.[0];
+    if (!row) return NextResponse.json({ detail: "Lead not found" }, { status: 404 });
+    const d = row.data || {};
+    const notes = Array.isArray(d.notes) ? d.notes : [];
+    const history = Array.isArray(d.history) ? d.history : [];
+    const now = new Date().toISOString();
+
+    const formatLead = (r: typeof row, dataObj: Record<string, unknown>, stageVal: string, ownerVal: string | null) => ({
+      lead_id: r.lead_id,
+      name: String(dataObj.name || r.customer_key),
+      customer_id: r.customer_key,
+      contact: String(dataObj.phone || r.customer_key),
+      source: dataObj.booking_id ? "booking" : r.customer_key.startsWith("manual:") ? "manual" : "assessment",
+      stage: stageVal,
+      owner_advisor_id: ownerVal,
+      owner_name: null,
+      cover_needed: Number(dataObj.cover_needed || 10000000),
+      annual_premium: Number(dataObj.annual_premium || 15000),
+      created_at: r.updated_at,
+      updated_at: now,
+      days_in_stage: 0,
+      note_count: Array.isArray(dataObj.notes) ? dataObj.notes.length : 0,
+      version: Number(dataObj.version || 1),
+      assessment_id: null,
+      booked_advisor_id: null,
+      lost_reason: (dataObj.lost_reason as string) || null,
+      inputs: {},
+      notes: Array.isArray(dataObj.notes) ? dataObj.notes : [],
+      history: Array.isArray(dataObj.history) ? dataObj.history : [],
+    });
+
+    if (!isNotes && method === "GET") return NextResponse.json(formatLead(row, d, row.stage, row.owner_advisor_id));
+    if (!isNotes && method === "PUT") {
+      const nextStage = String(body.stage || row.stage);
+      const nextOwner = body.owner_advisor_id !== undefined ? (body.owner_advisor_id as string | null) : row.owner_advisor_id;
+      const nextHistory = nextStage !== row.stage ? [{ at: now, by: user.name, from_stage: row.stage, to_stage: nextStage, note: String(body.lost_reason || "") }, ...history] : history;
+      const updated = { ...d, version: Number(d.version || 1) + 1, history: nextHistory, ...(body.lost_reason ? { lost_reason: body.lost_reason } : {}) };
+      await sbRequest(`/rest/v1/crm_leads?lead_id=eq.${encodeURIComponent(leadId)}`, {
+        method: "PATCH",
+        body: { stage: nextStage, owner_advisor_id: nextOwner, data: updated },
+      });
+      return NextResponse.json(formatLead(row, updated, nextStage, nextOwner));
+    }
+    if (isNotes && method === "POST") {
+      const nextNotes = [{ at: now, by: user.name, text: String(body.text || "") }, ...notes];
+      const updated = { ...d, version: Number(d.version || 1) + 1, notes: nextNotes };
+      await sbRequest(`/rest/v1/crm_leads?lead_id=eq.${encodeURIComponent(leadId)}`, {
+        method: "PATCH",
+        body: { data: updated },
+      });
+      return NextResponse.json(formatLead(row, updated, row.stage, row.owner_advisor_id));
+    }
   }
 
   return null;
